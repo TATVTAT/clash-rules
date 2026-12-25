@@ -1,0 +1,184 @@
+name: Generate RULE-SET and Clash/Mihomo Config
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "30 22 * * *"
+  push:
+    branches:
+      - master
+    paths-ignore:
+      - "**/README.md"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set variables
+        shell: bash
+        run: |
+          echo "RELEASE_NAME=Released on $(date +%Y%m%d%H%M)" >> $GITHUB_ENV
+          echo "TAG_NAME=$(date +%Y%m%d%H%M)" >> $GITHUB_ENV
+          echo "custom_icloud=https://raw.githubusercontent.com/Loyalsoldier/domain-list-custom/release/icloud.txt" >> $GITHUB_ENV
+          echo "custom_tld_not_cn=https://raw.githubusercontent.com/Loyalsoldier/domain-list-custom/release/tld-!cn.txt" >> $GITHUB_ENV
+          echo "custom_private=https://raw.githubusercontent.com/Loyalsoldier/domain-list-custom/release/private.txt" >> $GITHUB_ENV
+          echo "Loyalsoldier_proxy=https://raw.githubusercontent.com/Loyalsoldier/v2ray-rules-dat/release/proxy-list.txt" >> $GITHUB_ENV
+          echo "Loyalsoldier_direct=https://raw.githubusercontent.com/Loyalsoldier/v2ray-rules-dat/release/direct-list.txt" >> $GITHUB_ENV
+          echo "Loyalsoldier_gfw=https://raw.githubusercontent.com/Loyalsoldier/v2ray-rules-dat/release/gfw.txt" >> $GITHUB_ENV
+          echo "felixonmars_apple=https://raw.githubusercontent.com/felixonmars/dnsmasq-china-list/master/apple.china.conf" >> $GITHUB_ENV
+          echo "felixonmars_google=https://raw.githubusercontent.com/felixonmars/dnsmasq-china-list/master/google.china.conf" >> $GITHUB_ENV
+          echo "cn_cidr=https://raw.githubusercontent.com/Loyalsoldier/geoip/release/text/cn.txt" >> $GITHUB_ENV
+          echo "lan_cidr=https://raw.githubusercontent.com/Loyalsoldier/geoip/release/text/private.txt" >> $GITHUB_ENV
+          echo "telegram_cidr=https://raw.githubusercontent.com/Loyalsoldier/geoip/release/text/telegram.txt" >> $GITHUB_ENV
+          echo "metacubex_ai=https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/category-ai-!cn.yaml" >> $GITHUB_ENV
+
+      - name: Generate RULE-SET files
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p publish
+
+          cp static/applications.txt publish/applications.txt
+          cp template/config.yaml publish/config.yaml
+
+          echo "payload:" > publish/icloud.txt
+          curl -fsSL "${custom_icloud}" | grep -E "^(full|domain):" | awk -F ':' '{printf "  - |+.%s|\n", $2}' | sed "s/|/'/g" >> publish/icloud.txt
+
+          echo "payload:" > publish/google.txt
+          curl -fsSL "${felixonmars_google}" | perl -ne '/^server=\/([^\/]+)\// && print "  - |+.$1|\n"' | sed "s/|/'/g" >> publish/google.txt
+
+          echo "payload:" > publish/apple.txt
+          curl -fsSL "${felixonmars_apple}" | perl -ne '/^server=\/([^\/]+)\// && print "  - |+.$1|\n"' | sed "s/|/'/g" >> publish/apple.txt
+
+          echo "payload:" > publish/private.txt
+          curl -fsSL "${custom_private}" | awk -F ':' '/^full:/ {printf "  - |%s|\n", $2}' | sed "s/|/'/g" >> publish/private.txt
+          curl -fsSL "${custom_private}" | awk -F ':' '/^domain:/ {printf "  - |+.%s|\n", $2}' | sed "s/|/'/g" >> publish/private.txt
+
+          echo "payload:" > publish/direct.txt
+          curl -fsSL "${Loyalsoldier_direct}" | grep -Ev "^(regexp|keyword):" | perl -ne '/^(full:)([-_a-zA-Z0-9]+(\.[-_a-zA-Z0-9]+)*)/ && print "  - |$2|\n"' | sed "s/|/'/g" >> publish/direct.txt
+          curl -fsSL "${Loyalsoldier_direct}" | grep -Ev "^(regexp|keyword|full):" | perl -ne '/^(domain:)?([-_a-zA-Z0-9]+(\.[-_a-zA-Z0-9]+)*)/ && print "  - |+.$2|\n"' | sed "s/|/'/g" >> publish/direct.txt
+
+          echo "payload:" > publish/proxy.txt
+          curl -fsSL "${Loyalsoldier_proxy}" | grep -Ev "^(regexp|keyword):" | perl -ne '/^(full:)([-_a-zA-Z0-9]+(\.[-_a-zA-Z0-9]+)*)/ && print "  - |$2|\n"' | sed "s/|/'/g" >> publish/proxy.txt
+          curl -fsSL "${Loyalsoldier_proxy}" | grep -Ev "^(regexp|keyword|full):" | perl -ne '/^(domain:)?([-_a-zA-Z0-9]+(\.[-_a-zA-Z0-9]+)*)/ && print "  - |+.$2|\n"' | sed "s/|/'/g" >> publish/proxy.txt
+
+          echo "payload:" > publish/gfw.txt
+          curl -fsSL "${Loyalsoldier_gfw}" | grep -Ev "^(regexp|keyword):" | perl -ne '/^(domain:|full:)?([-_a-zA-Z0-9]+(\.[-_a-zA-Z0-9]+)*)/ && print "  - |+.$2|\n"' | sed "s/|/'/g" >> publish/gfw.txt
+
+          echo "payload:" > publish/tld-not-cn.txt
+          curl -fsSL "${custom_tld_not_cn}" | perl -ne '/^domain:([-_a-zA-Z0-9]+(\.[-_a-zA-Z0-9]+)*)/ && print "  - |+.$1|\n"' | sed "s/|/'/g" >> publish/tld-not-cn.txt
+
+          echo "payload:" > publish/cncidr.txt
+          curl -fsSL "${cn_cidr}" | perl -ne '/(.+\/\d+)/ && print "  - |$1|\n"' | sed "s/|/'/g" >> publish/cncidr.txt
+
+          echo "payload:" > publish/telegramcidr.txt
+          curl -fsSL "${telegram_cidr}" | perl -ne '/(.+\/\d+)/ && print "  - |$1|\n"' | sed "s/|/'/g" >> publish/telegramcidr.txt
+
+          echo "payload:" > publish/lancidr.txt
+          curl -fsSL "${lan_cidr}" | perl -ne '/(.+\/\d+)/ && print "  - |$1|\n"' | sed "s/|/'/g" >> publish/lancidr.txt
+
+          curl -fsSL "${metacubex_ai}" -o /tmp/ai_upstream.yaml
+          python3 - <<'PY'
+          import pathlib, re
+
+          raw = pathlib.Path("/tmp/ai_upstream.yaml").read_text(encoding="utf-8")
+          entries = []
+          seen = set()
+
+          def add(item: str):
+              item = item.strip().strip("'\"")
+              if not item or item == "payload:":
+                  return
+              if re.fullmatch(r"(\+\.)?[A-Za-z0-9._-]+", item) and item not in seen:
+                  seen.add(item)
+                  entries.append(item)
+
+          for core in [
+              "+.openai.com",
+              "+.chatgpt.com",
+              "+.oaistatic.com",
+              "+.oaiusercontent.com",
+              "+.sora.com",
+              "+.arkoselabs.com",
+              "+.auth0.com",
+              "+.identrust.com",
+              "+.claude.ai",
+              "+.claude.com",
+              "+.anthropic.com",
+              "+.claudeusercontent.com",
+          ]:
+              add(core)
+
+          for line in raw.splitlines():
+              m = re.match(r"^\s*-\s*(.+?)\s*$", line)
+              if m:
+                  add(m.group(1))
+
+          assert len(entries) >= 50, f"Too few AI entries: {len(entries)}"
+          out = "payload:\n" + "".join(f"  - '{e}'\n" for e in entries)
+          pathlib.Path("publish/ai.txt").write_text(out, encoding="utf-8")
+          PY
+
+      - name: Validate generated RULE-SETs and config.yaml
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import pathlib, yaml
+
+          pub = pathlib.Path("publish")
+          expected_txt = [
+              "applications.txt", "private.txt", "ai.txt", "icloud.txt", "apple.txt",
+              "google.txt", "proxy.txt", "direct.txt", "gfw.txt", "tld-not-cn.txt",
+              "lancidr.txt", "cncidr.txt", "telegramcidr.txt",
+          ]
+          for name in expected_txt:
+              p = pub / name
+              assert p.is_file(), f"Missing {name}"
+              lines = [ln for ln in p.read_text(encoding="utf-8").splitlines() if ln.strip()]
+              assert lines and lines[0] == "payload:", f"Invalid header in {name}"
+              assert len(lines) >= 10, f"Too few rules in {name}: {len(lines)}"
+
+          cfg = yaml.safe_load((pub / "config.yaml").read_text(encoding="utf-8"))
+          for key in ("sniffer", "dns", "proxy-groups", "rule-providers", "rules"):
+              assert key in cfg and cfg[key], f"Missing key {key} in config.yaml"
+          print("Validation passed for all generated files.")
+          PY
+
+      - name: Release and upload assets
+        uses: softprops/action-gh-release@v3
+        with:
+          name: ${{ env.RELEASE_NAME }}
+          tag_name: ${{ env.TAG_NAME }}
+          draft: false
+          prerelease: false
+          files: |
+            ./publish/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Git push assets to "release" branch
+        shell: bash
+        run: |
+          cd publish
+          git init
+          git config --local user.name "github-actions[bot]"
+          git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b release
+          git add .
+          git commit -m "${{ env.RELEASE_NAME }}"
+          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          git push -f origin release
+
+      - name: Purge jsDelivr CDN cache
+        shell: bash
+        run: |
+          cd publish
+          for file in *; do
+            curl -sS -i "https://purge.jsdelivr.net/gh/${{ github.repository }}@release/${file}" || true
+          done
